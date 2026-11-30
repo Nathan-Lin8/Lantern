@@ -286,6 +286,23 @@
   function rectPx(r) {
     return { x: r.x * canvas.width, y: r.y * canvas.height, w: r.w * canvas.width, h: r.h * canvas.height };
   }
+  // A box can also be turned: proj.r = degrees clockwise (as seen from the front) around the box's center.
+  // Everything for one lantern is drawn in its own unturned box, inside turn().
+  const rotOf = l => ((l.proj && l.proj.r) || 0) * Math.PI / 180;
+  const centerOf = R => ({ x: R.x + R.w / 2, y: R.y + R.h / 2 });
+  const spin = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
+  function turn(l, R) {
+    const a = rotOf(l);
+    if (!a) return;
+    const c = centerOf(R);
+    ctx.translate(c.x, c.y); ctx.rotate(a); ctx.translate(-c.x, -c.y);
+  }
+  // A canvas point -> the same point in a lantern's unturned box
+  function toLocal(l, p) {
+    const R = rectPx(l.proj), c = centerOf(R), d = spin(p.x - c.x, p.y - c.y, -rotOf(l));
+    return { x: c.x + d.x, y: c.y + d.y, R };
+  }
+
   // A lantern's face (its real cut openings) scaled into its calibrated box, as a Path2D. Fill / clip it with
   // A.FILL_RULE ('evenodd') so pieces sitting inside an opening (the balloon and flower in the main frame) stay dark.
   const facePath = (l, R) => A.face(A.faceOf(l), R.x, R.y, R.w, R.h);
@@ -365,6 +382,8 @@
       const R = rectPx(v.lantern.proj);
       const Lt = still ? null : eng.light(v.lantern.id, wall);
       const main = isMain(v);
+      ctx.save();
+      turn(v.lantern, R);
       const T = v.prev ? Math.min(1, (now - v.t0) / CONFIG.REVEAL_BLOOM_MS) : 1;
       const k = A.ease.outCubic(T);
       let bloom = 0;
@@ -382,6 +401,7 @@
       }
       insetEdges(v.lantern, R);
       if (calibrating && unlocked) drawCalibration(v, R, main);
+      ctx.restore();
     }
     if (calibrating && unlocked && mirror && pointer) drawCursor(pointer);
   }
@@ -396,9 +416,22 @@
     ctx.stroke(facePath(v.lantern, R));
     ctx.setLineDash([8, 8]); ctx.lineWidth = 1; ctx.strokeRect(R.x, R.y, R.w, R.h); ctx.setLineDash([]);
     ctx.fillStyle = sel ? '#f4a64a' : '#ffffff';
-    ctx.fillRect(R.x + R.w - 24, R.y + R.h - 24, 24, 24);           // resize handle
+    const hs = HANDLE * uiScale(), on = hover && hover.v === v && hover;
+    for (const [sx, sy] of CORNERS) {                               // resize handles, one on every corner
+      const big = on && on.mode === 'resize' && on.corner[0] === sx && on.corner[1] === sy ? 1.6 : 1;
+      const cx = R.x + (sx > 0 ? R.w : 0), cy = R.y + (sy > 0 ? R.h : 0), s = hs * big;
+      ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.strokeRect(cx - s / 2, cy - s / 2, s, s);
+    }
+    // Rotate knob above the top edge (grabbing anywhere just outside the box rotates too)
+    const kx = R.x + R.w / 2, ky = R.y - ROTATE_BAND * uiScale() * 0.6, kr = hs * (on && on.mode === 'rotate' ? 0.8 : 0.55);
+    ctx.strokeStyle = sel ? '#f4a64a' : '#ffffff'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(kx, R.y); ctx.lineTo(kx, ky + kr); ctx.stroke();
+    ctx.beginPath(); ctx.arc(kx, ky, kr, 0, Math.PI * 2); ctx.fill();
+    const deg = v.lantern.proj.r || 0;
     const label = main ? `${v.lantern.id} MAIN` : String(v.lantern.id);
-    const edgeLabel = `edge ${Math.round(edgeOf(v.lantern.id) * canvas.height)} px${isFinite(edgeById[v.lantern.id]) ? '' : ' (default)'}`;
+    const edgeLabel = `edge ${Math.round(edgeOf(v.lantern.id) * canvas.height)} px${isFinite(edgeById[v.lantern.id]) ? '' : ' (default)'}` +
+      (deg ? ` · ${+deg.toFixed(1)}°` : '');
     ctx.font = `700 ${Math.max(20, Math.min(R.w * 0.3, R.w / label.length * 1.6))}px system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = 6; ctx.strokeStyle = '#000';
@@ -423,6 +456,14 @@
       ctx.moveTo(p.x - s, p.y); ctx.lineTo(p.x + s, p.y);
       ctx.moveTo(p.x, p.y - s); ctx.lineTo(p.x, p.y + s);
       ctx.stroke();
+    }
+    const mode = dragInfo ? dragInfo.mode : hover && hover.mode;
+    if (mode) {
+      const label = { move: 'move', resize: 'resize · Shift keeps shape', rotate: 'rotate · Shift snaps 15°' }[mode];
+      ctx.font = `600 ${13 * (canvas.width / innerWidth)}px system-ui, sans-serif`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.fillStyle = '#f4a64a';
+      ctx.strokeText(label, p.x + s, p.y + s * 0.6); ctx.fillText(label, p.x + s, p.y + s * 0.6);
     }
     ctx.restore();
   }
@@ -482,14 +523,27 @@
     } catch (err) { status(err.message); }
   });
 
-  function hit(px, py) {
+  // What's under the pointer: a corner handle (resize), the inside of a box (move), or the band just outside
+  // a box's edge (rotate). Corners win, then insides, so a neighbor's rotate band never steals a move.
+  const HANDLE = 14, CORNER_HIT = 22, ROTATE_BAND = 40;    // CSS pixels
+  const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const uiScale = () => canvas.width / innerWidth;
+  function hit(p) {
     const list = [...views.values()].reverse();
-    for (const v of list) {
-      const R = rectPx(v.lantern.proj);
-      if (px >= R.x && px <= R.x + R.w && py >= R.y && py <= R.y + R.h) {
-        const corner = px > R.x + R.w - 40 && py > R.y + R.h - 40;
-        return { v, corner };
+    if (selected != null && views.has(selected)) list.unshift(views.get(selected));   // the selected one first
+    const u = uiScale(), locals = list.map(v => ({ v, ...toLocal(v.lantern, p) }));
+    for (const { v, x, y, R } of locals) {
+      for (const [sx, sy] of CORNERS) {
+        const cx = R.x + (sx > 0 ? R.w : 0), cy = R.y + (sy > 0 ? R.h : 0);
+        if (Math.abs(x - cx) <= CORNER_HIT * u && Math.abs(y - cy) <= CORNER_HIT * u) return { v, mode: 'resize', corner: [sx, sy] };
       }
+    }
+    for (const { v, x, y, R } of locals) {
+      if (x >= R.x && x <= R.x + R.w && y >= R.y && y <= R.y + R.h) return { v, mode: 'move' };
+    }
+    const b = ROTATE_BAND * u;
+    for (const { v, x, y, R } of locals) {
+      if (x >= R.x - b && x <= R.x + R.w + b && y >= R.y - b && y <= R.y + R.h + b) return { v, mode: 'rotate' };
     }
     return null;
   }
@@ -502,35 +556,117 @@
     return { x: e.clientX * dpr, y: e.clientY * dpr };
   };
 
+  let hover = null;   // what a click would grab right now, for handle highlights and the cursor
+  function setCursor() {
+    const m = dragInfo ? dragInfo.mode : hover && hover.mode;
+    const resize = h => (h.corner[0] * h.corner[1] > 0 ? 'nwse-resize' : 'nesw-resize');
+    canvas.style.cursor = mirror || !m ? '' : m === 'move' ? 'move'
+      : m === 'rotate' ? (dragInfo ? 'grabbing' : 'grab') : resize(dragInfo || hover);
+  }
+
   canvas.addEventListener('pointerdown', e => {
     if (!calibrating || !unlocked) return;
     const p = toCanvas(e);
     pointer = p;
-    const h = hit(p.x, p.y);
+    const h = hit(p);
     selected = h ? h.v.lantern.id : null;
     showEdge();
     if (h) {
       canvas.setPointerCapture(e.pointerId);
-      dragInfo = { v: h.v, corner: h.corner, start: p, orig: { ...h.v.lantern.proj } };
+      const proj = h.v.lantern.proj;
+      dragInfo = { v: h.v, mode: h.mode, corner: h.corner, start: p, orig: { ...proj, r: proj.r || 0 }, origPx: rectPx(proj) };
     }
+    setCursor();
   });
   canvas.addEventListener('pointermove', e => {
     pointer = toCanvas(e);
-    if (!dragInfo) return;
-    const p = pointer;
-    const dx = (p.x - dragInfo.start.x) / canvas.width;
-    const dy = (p.y - dragInfo.start.y) / canvas.height;
-    const r = dragInfo.v.lantern.proj, o = dragInfo.orig;
-    if (dragInfo.corner) { r.w = Math.max(0.02, o.w + dx); r.h = Math.max(0.02, o.h + dy); }
-    else { r.x = o.x + dx; r.y = o.y + dy; }
+    if (!dragInfo) { hover = calibrating && unlocked ? hit(pointer) : null; setCursor(); return; }
+    if (!dragInfo.remembered) { remember('drag'); dragInfo.remembered = true; lastTag = null; }
+    const p = pointer, r = dragInfo.v.lantern.proj, o = dragInfo.orig, O = dragInfo.origPx;
+    const W = canvas.width, H = canvas.height, a = o.r * Math.PI / 180, c = centerOf(O);
+    if (dragInfo.mode === 'move') {
+      r.x = o.x + (p.x - dragInfo.start.x) / W;
+      r.y = o.y + (p.y - dragInfo.start.y) / H;
+    } else if (dragInfo.mode === 'rotate') {
+      const turned = Math.atan2(p.y - c.y, p.x - c.x) - Math.atan2(dragInfo.start.y - c.y, dragInfo.start.x - c.x);
+      let deg = o.r + turned * 180 / Math.PI;
+      deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg * 10) / 10;
+      r.r = ((deg % 360) + 540) % 360 - 180;                       // keep it in -180..180
+    } else {
+      // Resize from a corner: the opposite corner stays put. Shift keeps the shape's proportions (scales it).
+      const [sx, sy] = dragInfo.corner, min = 0.02 * H;
+      const off = spin(-sx * O.w / 2, -sy * O.h / 2, a), anchor = { x: c.x + off.x, y: c.y + off.y };
+      const d = spin(p.x - anchor.x, p.y - anchor.y, -a);
+      let w = d.x * sx, h = d.y * sy;
+      if (e.shiftKey) {
+        const k = Math.max((w * O.w + h * O.h) / (O.w * O.w + O.h * O.h), min / O.w, min / O.h);
+        w = O.w * k; h = O.h * k;
+      } else { w = Math.max(min, w); h = Math.max(min, h); }
+      const back = spin(sx * w / 2, sy * h / 2, a), nc = { x: anchor.x + back.x, y: anchor.y + back.y };
+      r.x = (nc.x - w / 2) / W; r.y = (nc.y - h / 2) / H; r.w = w / W; r.h = h / H;
+    }
     markDirty();
   });
-  canvas.addEventListener('pointerleave', () => { if (!dragInfo) pointer = null; });
-  const endDrag = () => { dragInfo = null; };
+  canvas.addEventListener('pointerleave', () => { if (!dragInfo) { pointer = null; hover = null; } });
+  const endDrag = () => { dragInfo = null; setCursor(); };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
 
+  // Puts a lantern's box back to the laser-cut proportions from layout.js, keeping its center, rough size and turn
+  function restoreShape(v) {
+    const row = window.buildLanternRows().find(x => x.id === v.lantern.id);
+    if (!row || !row.aspect) return false;
+    const r = v.lantern.proj, R = rectPx(r), c = centerOf(R);
+    const w = Math.sqrt(R.w * R.h * row.aspect), h = w / row.aspect;
+    r.x = (c.x - w / 2) / canvas.width; r.y = (c.y - h / 2) / canvas.height;
+    r.w = w / canvas.width; r.h = h / canvas.height;
+    return true;
+  }
+  $('#shapeBtn').addEventListener('click', () => {
+    const list = selected != null && views.has(selected) ? [views.get(selected)] : [...views.values()];
+    remember('shape'); lastTag = null;
+    const n = list.filter(restoreShape).length;
+    if (!n) return;
+    markDirty();
+    status(`${selected != null ? 'Lantern ' + selected : 'All lanterns'} back to the laser-cut shape · press S to save`);
+  });
+
   function markDirty() { dirtyLayout = true; syncEngine(); status('Unsaved changes · press S to save'); }
+
+  // ---------- Undo / redo (Ctrl+Z / Cmd+Z, redo with Shift or Ctrl+Y) ----------
+  // Every calibration change first calls remember() with a snapshot of all boxes, mirroring and edges.
+  // Repeats of the same small step (holding an arrow key, sliding the edge) within a second count as one step.
+  const undoStack = [], redoStack = [], UNDO_MAX = 100;
+  let lastTag = null, lastAt = 0;
+  const snapshot = () => ({
+    proj: [...views.values()].map(v => [v.lantern.id, { ...v.lantern.proj }]),
+    mirror, edgeDefault, edgeById: { ...edgeById }
+  });
+  function remember(tag) {
+    const now = performance.now();
+    const same = tag === lastTag && now - lastAt < 1000;
+    lastTag = tag; lastAt = now;
+    if (same) return;
+    undoStack.push(snapshot());
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
+    redoStack.length = 0;
+  }
+  function restore(snap) {
+    for (const [id, proj] of snap.proj) { const v = views.get(id); if (v) v.lantern.proj = { ...proj }; }
+    if (snap.mirror !== mirror) setMirror(snap.mirror);
+    edgeDefault = snap.edgeDefault; edgeById = { ...snap.edgeById };
+    saveEdges(); showEdge();
+    markDirty();
+  }
+  function undo(redo = false) {
+    const from = redo ? redoStack : undoStack, to = redo ? undoStack : redoStack;
+    if (!from.length) { status(redo ? 'Nothing to redo' : 'Nothing to undo'); return; }
+    to.push(snapshot());
+    restore(from.pop());
+    lastTag = null;
+    status(`${redo ? 'Redone' : 'Undone'} · ${undoStack.length} more to undo · press S to save`);
+  }
+  function forgetHistory() { undoStack.length = redoStack.length = 0; lastTag = null; }
 
   async function adminCall(name, args, doneMsg) {
     if (demo) { status('Demo mode: nothing is saved.'); return false; }
@@ -552,11 +688,20 @@
   async function saveLayout() {
     status('Saving…');
     const rows = [...views.values()].map(v => ({ id: v.lantern.id, proj: v.lantern.proj }));
-    if (await adminCall('save_positions', { p_rows: rows, p_mirror: mirror },
-      `Saved positions and mirroring (${mirror ? 'on' : 'off'}) to Supabase.`)) dirtyLayout = false;
+    if (!(await adminCall('save_positions', { p_rows: rows, p_mirror: mirror },
+      `Saved positions and mirroring (${mirror ? 'on' : 'off'}) to Supabase.`))) return;
+    dirtyLayout = false;
+    // A database without supabase/migrate-rotation.sql keeps only x, y, w, h: say so instead of losing turns quietly
+    if (rows.some(r => r.proj.r)) {
+      try {
+        const saved = await LW.fetchAll();
+        if (saved.some(l => l.proj && l.proj.r == null)) status('Saved, but turns were NOT saved. Run supabase/migrate-rotation.sql in Supabase, then press S again.');
+      } catch { /* offline: the save message stands */ }
+    }
   }
 
   function flip() {
+    remember('flip'); lastTag = null;
     setMirror(!mirror);
     markDirty();
     status(`Mirroring ${mirror ? 'on' : 'off'} · press S to save`);
@@ -596,6 +741,7 @@
   }
   function setEdge(v, announce = false) {
     v = Math.max(0, Math.min(CONFIG.EDGE_INSET_MAX, Math.round(v * 100000) / 100000));
+    remember('edge:' + selected);
     if (selected != null) edgeById[selected] = v; else edgeDefault = v;
     saveEdges(); showEdge();
     if (announce) status(`${selected != null ? 'Lantern ' + selected : 'Default'} edge ${px(v)} (saved on this laptop)`);
@@ -603,6 +749,7 @@
   edgeSlider.addEventListener('input', () => setEdge(+edgeSlider.value));
   edgeReset.addEventListener('click', () => {
     if (selected == null) return;
+    remember('edge-reset'); lastTag = null;
     delete edgeById[selected]; saveEdges(); showEdge();
     status(`Lantern ${selected} uses the default edge again`);
   });
@@ -622,8 +769,8 @@
   });
   confirmButton($('#resetBtn'), 'Reset to layout.js', async () => {
     status('Resetting…');
-    if (demo) { views.clear(); startDemo(); return; }
-    views.clear(); syncEngine();
+    if (demo) { views.clear(); forgetHistory(); startDemo(); return; }
+    views.clear(); syncEngine(); forgetHistory();
     if (await adminCall('reset_layout', { p_rows: window.buildLanternRows() }, 'Layout reset from layout.js. Line the shapes up, then press S.')) dirtyLayout = false;
   });
 
@@ -654,6 +801,12 @@
     if (k === 'r' && !calibrating) previewReveal();
     if (k === 'm') flash(Sound.toggle() ? 'Sound on' : 'Sound off');
     if (!calibrating || !unlocked) return;
+    if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
+      e.preventDefault();
+      undo(k === 'y' || e.shiftKey);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) return;          // leave other shortcuts (copy, reload...) alone
     if (k === 's') { e.preventDefault(); saveLayout(); }
     if (k === 'x') flip();
     if (e.key === '[' || e.key === ']' || e.key === '{' || e.key === '}') {
@@ -665,12 +818,22 @@
       e.preventDefault();
       // Arrows move the shape as seen from the front (the drawing space is already front-view)
       const step = (e.shiftKey ? 10 : 1);
+      remember('nudge:' + v.lantern.id);
       const r = v.lantern.proj;
       if (e.key === 'ArrowLeft') r.x -= step / canvas.width;
       if (e.key === 'ArrowRight') r.x += step / canvas.width;
       if (e.key === 'ArrowUp') r.y -= step / canvas.height;
       if (e.key === 'ArrowDown') r.y += step / canvas.height;
       markDirty();
+    }
+    // , and . turn the selected one 0.5 degrees (< and > with Shift: 5 degrees)
+    if (v && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) {
+      remember('turn:' + v.lantern.id);
+      const r = v.lantern.proj, step = (e.key === ',' || e.key === '.') ? 0.5 : 5;
+      const deg = (r.r || 0) + (e.key === '.' || e.key === '>' ? step : -step);
+      r.r = Math.round((((deg % 360) + 540) % 360 - 180) * 10) / 10;
+      markDirty();
+      status(`Lantern ${v.lantern.id} turned ${r.r}° · press S to save`);
     }
   });
 

@@ -105,7 +105,7 @@ window.buildLanternRows = function () {
     const path = turn(d.path);
     return {
       id: i + 1, shape: path ? 'path' : d.shape, path, frame: turn(d.frame), color: d.color,
-      interactive: !!d.interactive, wall, proj: { ...rect }
+      interactive: !!d.interactive, wall, proj: { ...rect }, aspect: d.aspect
     };
   });
 };

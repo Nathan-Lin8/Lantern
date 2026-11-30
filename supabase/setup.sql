@@ -32,7 +32,7 @@ create table if not exists public.lanterns (
   interactive boolean not null default false,   -- true only for the main lantern (the iPad can change it)
   image_path  text,
   wall        jsonb not null,   -- {x,y,w,h} position on the iPad's picture of the wall
-  proj        jsonb not null,   -- {x,y,w,h} position the projector draws it (calibration)
+  proj        jsonb not null,   -- {x,y,w,h,r} position (r = turn in degrees) the projector draws it (calibration)
   updated_at  timestamptz not null default now()
 );
 alter table public.lanterns enable row level security;
@@ -160,7 +160,7 @@ begin
 end;
 $$;
 
--- Calibration: p_rows = [{ "id": 1, "proj": { "x":..,"y":..,"w":..,"h":.. } }, ...]
+-- Calibration: p_rows = [{ "id": 1, "proj": { "x":..,"y":..,"w":..,"h":..,"r":.. } }, ...]   (r = turn in degrees)
 -- p_mirror = the projector's mirroring (null leaves it unchanged)
 drop function if exists public.save_positions(jsonb, text);
 create or replace function public.save_positions(p_rows jsonb, p_code text, p_mirror boolean default null)
@@ -173,7 +173,8 @@ begin
   end if;
   update public.lanterns l
      set proj = jsonb_build_object('x', (r.proj->>'x')::float, 'y', (r.proj->>'y')::float,
-                                   'w', (r.proj->>'w')::float, 'h', (r.proj->>'h')::float),
+                                   'w', (r.proj->>'w')::float, 'h', (r.proj->>'h')::float,
+                                   'r', coalesce((r.proj->>'r')::float, 0)),
          updated_at = now()
     from jsonb_to_recordset(p_rows) as r(id int, proj jsonb)
    where l.id = r.id;

@@ -54,8 +54,11 @@ You'll get a URL like `https://lantern-wall.netlify.app`.
 1. On the projector laptop, open `https://YOUR-SITE.netlify.app/projector.html?admin=YOUR-ADMIN-CODE`.
    The code in the link is remembered on that laptop, then removed from the address bar.
 2. Press `F` for full screen, then `C` to calibrate.
-3. Drag each shape onto its real lantern, and drag the white corner square to resize.
-   Arrow keys nudge the selected one (hold Shift for bigger steps).
+3. Drag each shape onto its real lantern. Drag any corner square to resize (hold Shift to keep the
+   shape's proportions and just scale it). Drag just outside a shape's edge, or its round knob, to rotate
+   (Shift snaps to 15°). Arrow keys nudge the selected one, `,` `.` turn it (hold Shift for bigger steps).
+   `Ctrl+Z` / `Cmd+Z` undoes the last change (moves, resizes, turns, edges, flip); add Shift (or `Ctrl+Y`) to redo.
+   Rotation needs `supabase/migrate-rotation.sql` run once in Supabase, or turns won't be saved.
    If the panel is in the way, click **Move this panel**.
 4. Press `S` to save. Positions are stored in Supabase, so they survive restarts and redeploys.
 
@@ -109,6 +112,8 @@ This replaces every lantern, so recalibrate afterward.
 - **Flip** (`X`): mirrors the output left/right. On for rear projection (default `MIRROR_X` in `projector.js`).
   While mirrored, stand in front of the lanterns to calibrate: moving the mouse right moves the shape right as seen from the front.
 - **Clear all drawings**: wipes every drawing, keeps colors and positions. Good between sessions.
+- **Restore laser-cut shape**: puts the selected lantern (or every lantern, with none selected) back to its
+  real laser-cut proportions, keeping its position, size and turn. Press `S` to save.
 - **Reset to layout.js**: rebuilds all lanterns from `layout.js`. Clears drawings and calibration.
 
 To change the admin code, edit it in the "Access codes" block of `setup.sql` and run just that
