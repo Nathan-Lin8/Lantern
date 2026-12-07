@@ -29,7 +29,7 @@ create table if not exists public.lanterns (
   shape       text  not null check (shape in ('rect', 'square', 'circle', 'oval', 'oblong', 'capsule', 'path')),
   path        text,             -- real cut openings: SVG path normalized to the box (0..1), even-odd fill
   color       text  not null default '#f4a64a' check (color ~ '^#[0-9a-f]{6}$' or color = 'off'),
-  interactive boolean not null default false,   -- true only for the main lantern (the iPad can change it)
+  interactive boolean not null default false,   -- true only for the featured main lantern
   image_path  text,
   wall        jsonb not null,   -- {x,y,w,h} position on the iPad's picture of the wall
   proj        jsonb not null,   -- {x,y,w,h,r} position (r = turn in degrees) the projector draws it (calibration)
@@ -98,14 +98,13 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('lanterns', 'lanterns', true, 5242880, array['image/png'])
 on conflict (id) do update set public = true, file_size_limit = 5242880, allowed_mime_types = array['image/png'];
 
--- Drawings can only be uploaded for the main (interactive) lantern
+-- Drawings can be uploaded for any lantern
 drop policy if exists "lantern pngs can be uploaded" on storage.objects;
 create policy "lantern pngs can be uploaded" on storage.objects
   for insert to anon, authenticated
   with check (
     bucket_id = 'lanterns' and name ~ '^lantern-[0-9]+/[0-9]+\.png$'
-    and exists (select 1 from public.lanterns l
-                 where l.interactive and 'lantern-' || l.id = split_part(name, '/', 1))
+    and exists (select 1 from public.lanterns l where 'lantern-' || l.id = split_part(name, '/', 1))
   );
 
 -- ============================================================
@@ -126,12 +125,9 @@ create or replace function public.set_lantern_color(p_id int, p_color text, p_co
 returns void
 language plpgsql security definer set search_path = public
 as $$
-declare v_interactive boolean;
 begin
-  select interactive into v_interactive from public.lanterns where id = p_id;
-  if not found then raise exception 'There is no lantern %.', p_id; end if;
-  if not v_interactive then
-    raise exception 'Lantern % is decorative: only the main lantern can be changed from the iPad.', p_id;
+  if not exists (select 1 from public.lanterns where id = p_id) then
+    raise exception 'There is no lantern %.', p_id;
   end if;
   p_color := lower(coalesce(p_color, ''));
   if p_color !~ '^#[0-9a-f]{6}$' and p_color <> 'off' then
@@ -141,17 +137,14 @@ begin
 end;
 $$;
 
--- p_path = the uploaded file's path, or null to remove the drawing. Only the main (interactive) lantern.
+-- p_path = the uploaded file's path, or null to remove the drawing
 create or replace function public.set_lantern_image(p_id int, p_path text, p_code text default null)
 returns void
 language plpgsql security definer set search_path = public
 as $$
-declare v_interactive boolean;
 begin
-  select interactive into v_interactive from public.lanterns where id = p_id;
-  if not found then raise exception 'There is no lantern %.', p_id; end if;
-  if not v_interactive then
-    raise exception 'Lantern % is decorative: only the main lantern can be changed from the iPad.', p_id;
+  if not exists (select 1 from public.lanterns where id = p_id) then
+    raise exception 'There is no lantern %.', p_id;
   end if;
   if p_path is not null and p_path !~ ('^lantern-' || p_id || '/[0-9]+\.png$') then
     raise exception 'That image does not belong to lantern %.', p_id;

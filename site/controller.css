@@ -116,7 +116,7 @@ button { cursor: pointer; }
 }
 
 .wall-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.wall-wrap.over-main { cursor: pointer; }
+.wall-wrap.over-lantern { cursor: pointer; }
 .home-actions { flex: none; display: flex; justify-content: center; padding-bottom: 10px; transition: opacity 1.2s var(--slow); }
 .spot {
   position: fixed; inset: 0; pointer-events: none; z-index: 0;

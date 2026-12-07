@@ -34,7 +34,10 @@
       frame: (m && m.frame) || null,     // the wooden piece, for the iPad picture only (layout.js)
       // null when the database predates supabase/migrate-main-lantern.sql (no interactive column yet)
       interactive: r.interactive == null ? null : !!r.interactive,
-      imageUrl: r.image_path ? sb.storage.from(bucket).getPublicUrl(r.image_path).data.publicUrl : null
+      imageUrl: r.image_path ? sb.storage.from(bucket).getPublicUrl(r.image_path).data.publicUrl : null,
+      // a visitor has made it theirs (a drawing, or a light color other than layout.js's starting one): it
+      // keeps its color instead of drifting through the warm ambient colors
+      edited: !!r.image_path || (!!m && (r.color || '').toLowerCase() !== (m.color || '').toLowerCase())
     };
   }
 
@@ -51,7 +54,7 @@
     return data.map(toLantern);
   }
 
-  // The one lantern visitors can customize. On a database that hasn't run migrate-main-lantern.sql yet
+  // The featured lantern the iPad points visitors to (every lantern can be customized). On a database that hasn't run migrate-main-lantern.sql yet
   // (no interactive column), falls back to the biggest lantern so the wall keeps working.
   function mainOf(list) {
     const m = list.find(l => l.interactive);

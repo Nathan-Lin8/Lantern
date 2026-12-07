@@ -2,8 +2,8 @@
 // Five separate lanterns, each in its own spot. Edit this list to match what you built.
 //
 //   name         just a label for people reading this file
-//   interactive  true for the ONE main lantern: the only one visitors can draw, write on or recolor
-//                from the iPad. Every other lantern is decorative (ambient light only).
+//   interactive  true for the ONE main lantern: featured big in the middle of the iPad picture and opened by
+//                the iPad's prompt. Visitors can draw on, write on and recolor every lantern.
 //   path         the lit area: the lantern's real inner openings, as an SVG path (absolute M / L / C / Z only)
 //                with every coordinate normalized to its bounding box (0..1), IN THE CUT FILE'S ORIENTATION.
 //                LANTERN_ROTATE turns it to how the lantern hangs. Filled even-odd (a subpath inside another

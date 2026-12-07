@@ -19,11 +19,14 @@
       background: rgba(20, 16, 24, 0.92); color: #f2ecf4; border: 1px solid #463e50; border-radius: 12px;
       padding: 14px 16px; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
       transition: opacity 0.4s; user-select: none; cursor: default;
+      pointer-events: none;   /* clicks fall through to the lanterns behind, except on controls */
     }
+    .overlay button, .overlay input { pointer-events: auto; }
     body.mirrored .overlay, body.mirrored .notice { transform: scaleX(-1); }
     .overlay.top { bottom: auto; top: 16px; }
     .overlay.right { left: auto; right: 16px; }
-    .overlay.hide { opacity: 0; pointer-events: none; }
+    .overlay.hide { opacity: 0; }
+    .overlay.hide button, .overlay.hide input { pointer-events: none; }
     .overlay p { margin: 0; }
     .overlay kbd { background: #363040; border-radius: 6px; padding: 1px 7px; font-family: inherit; }
     .overlay b { color: #f4a64a; }
@@ -91,12 +94,12 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=11099"></script>
-  <script src="layout.js?v=11099"></script>
-  <script src="lw.js?v=11099"></script>
-  <script src="ambient.js?v=11099"></script>
-  <script src="sound.js?v=11099"></script>
-  <script src="lantern-art.js?v=11099"></script>
-  <script src="projector.js?v=11099"></script>
+  <script src="config.js?v=11100"></script>
+  <script src="layout.js?v=11100"></script>
+  <script src="lw.js?v=11100"></script>
+  <script src="ambient.js?v=11100"></script>
+  <script src="sound.js?v=11100"></script>
+  <script src="lantern-art.js?v=11100"></script>
+  <script src="projector.js?v=11100"></script>
 </body>
 </html>

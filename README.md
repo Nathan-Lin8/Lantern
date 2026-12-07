@@ -2,12 +2,13 @@
 
 An iPad controller and a projector display for an interactive lantern wall.
 
-- **Controller** (`site/index.html`): opens straight onto the one main lantern with three choices:
-  **A** draw, **B** write, **C** change the light. A live picture of the whole exhibit breathes above them.
+- **Controller** (`site/index.html`): a live picture of the whole exhibit. Tap any lantern to open it with
+  three choices: **A** draw, **B** write, **C** change the light. The main lantern pulses to draw people in.
 - **Projector** (`site/projector.html`): rear projection through hanging lanterns. Light is only ever
   painted inside the lantern shapes (everything else stays pure black), and the output is mirrored so it
-  reads correctly from the front. The main lantern shows the visitor's color, drawing or text; the
-  decorative lanterns breathe, drift through warm colors and echo each new visitor's color.
+  reads correctly from the front. Each lantern shows the color, drawing or text visitors send it;
+  lanterns nobody has changed breathe and drift through warm colors, and every lantern echoes each new
+  visitor's color.
 - **Netlify** hosts the pages. **Supabase** stores the lanterns, the drawings (as PNGs), and pushes
   every change to the projector instantly. There's no server of your own to run.
 
@@ -91,14 +92,14 @@ them to how they hang. Use `90` if they come out the wrong way round. Each entry
 | Field | Meaning |
 |---|---|
 | `path` | The lit area: the lantern's real inner openings as an SVG path (absolute `M`/`L`/`C`/`Z`), normalized to the lantern's bounding box (0 to 1), in the cut file's orientation. Each opening is lit separately, so the strips between the balloon's and flower's openings stay dark. |
-| `interactive` | `true` for the one main lantern visitors customize. Leave it out on decorative lanterns. The database refuses colors and drawings for non-interactive lanterns. |
+| `interactive` | `true` for the one main lantern: featured big in the middle of the iPad picture and opened by the iPad's prompt. Leave it out on the others. Visitors can customize every lantern (needs `supabase/migrate-all-lanterns-editable.sql` on databases set up before it). |
 | `cx`, `cy` | Center of the lantern as it hangs, 0 to 1 across and down the wall |
 | `size` | Width as it hangs, as a fraction of the wall width |
 | `aspect` | Width ÷ height as it hangs |
 | `color` | Starting light color, `#rrggbb` or `off` |
 | `shape` | `path` when there's a path; otherwise a fallback outline: `capsule`, `circle`, `oval`, `oblong`, `rect` or `square` |
 
-The main lantern's drawing canvas and exported PNG match its bounding box; drawings only show in its lit area.
+Each lantern's drawing canvas and exported PNG match its bounding box; drawings only show in its lit area.
 
 Redeploy, then on the projector press `C` → **Reset to layout.js** (click twice to confirm).
 This replaces every lantern, so recalibrate afterward.
@@ -145,6 +146,7 @@ site/                  what Netlify publishes
 supabase/setup.sql     run once in the Supabase SQL Editor (fresh installs)
 supabase/migrate-main-lantern.sql   upgrade an existing database to the main-lantern setup
 supabase/migrate-lantern-paths.sql  then this: adds the `path` column for the real cut shapes
+supabase/migrate-all-lanterns-editable.sql  then this: lets visitors customize every lantern
 netlify.toml           tells Netlify to publish site/
 TEAM-GUIDE.md          one-page guide for the showcase
 ```

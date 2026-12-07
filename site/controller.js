@@ -1,5 +1,6 @@
-// iPad controller. Only the main lantern (interactive in layout.js) can be customized. The home screen is a
-// live picture of the whole exhibit with the main lantern pulsing: tap it (or the prompt) to open the editor,
+// iPad controller. Every lantern can be customized. The home screen is a live picture of the whole exhibit
+// with the main lantern (interactive in layout.js) pulsing: tap any lantern (or the prompt, for the main one)
+// to open the editor,
 // which has Draw / Write / Light tabs. After Send: the reveal, "Look up", then back home for the next visitor.
 // The picture animates with the same ambient engine as the projector (ambient.js).
 (() => {
@@ -83,7 +84,7 @@
   // ---------- State ----------
   let lanterns = [];
   let current = null;   // lantern id being edited
-  let mainId = null;    // the one interactive lantern
+  let mainId = null;    // the featured lantern (interactive in layout.js)
   let mode = null;      // 'draw' | 'text' | 'color'
   const ed = {
     base: null, strokes: [], color: '#f4a64a',
@@ -140,19 +141,18 @@
     mainId = LW.mainOf(lanterns)?.id ?? null;
     eng.setLanterns(lanterns.map(l => {
       const a = art.get(l.id) || {};
-      const custom = isMain(l) || !!a.img;      // the main lantern keeps its color; decorative ones drift
+      const custom = isMain(l) || !!a.img || l.edited;   // the main and visitor-made lanterns keep their color
       return { id: l.id, ...l.wall, color: l.color, content: custom, custom };
     }), 16 / 9);
     refreshPrompt();
     placeSpot();
   }
 
-  // The lantern (and the prompt under it) open the editor only once there's a main lantern
+  // Any lantern opens the editor; the prompt under the wall opens the main one (or the first, if none is set)
   function refreshPrompt() {
-    const ready = mainId != null;
+    const ready = lanterns.length > 0;
     $('#homePrompt').disabled = !ready;
-    $('#homePrompt').textContent = ready ? 'Leave your light on the large lantern'
-      : lanterns.length ? 'The main lantern isn\u2019t set up yet' : 'Waking the lanterns…';
+    $('#homePrompt').textContent = ready ? 'Tap any lantern to leave your light' : 'Waking the lanterns…';
   }
 
   function renderWall() {
@@ -381,25 +381,33 @@
   }
   new ResizeObserver(fitWall).observe(wallWrap);
 
-  // ---------- Tap the main lantern (or the prompt) to start ----------
-  function overMain(e) {
-    const l = lanterns.find(isMain);
-    if (!l) return false;
+  // ---------- Tap any lantern (or the prompt, for the main one) to start ----------
+  // The lantern under the finger: its box plus a little slack for fingertips; where padded boxes overlap,
+  // the one whose center is closest (relative to its size) wins.
+  function lanternAt(e) {
     const r = wall.getBoundingClientRect(), pad = 0.15;
-    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, b = l.wall;
-    return x > b.x - b.w * pad && x < b.x + b.w * (1 + pad) && y > b.y - b.h * pad && y < b.y + b.h * (1 + pad);
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    let best = null, bestD = Infinity;
+    for (const l of lanterns) {
+      const b = l.wall;
+      const dx = Math.abs(x - (b.x + b.w / 2)) / b.w, dy = Math.abs(y - (b.y + b.h / 2)) / b.h;
+      if (dx > 0.5 + pad || dy > 0.5 + pad) continue;
+      const d = Math.max(dx, dy);
+      if (d < bestD) { best = l; bestD = d; }
+    }
+    return best;
   }
-  const start = () => { if (mainId != null) { hideAfterglow(); openEditor(mainId, 'draw'); } };
-  wallWrap.addEventListener('click', e => { if (overMain(e)) start(); });
-  wallWrap.addEventListener('pointermove', e => wallWrap.classList.toggle('over-main', overMain(e)));
-  $('#homePrompt').addEventListener('click', start);
+  const start = id => { if (id != null) { hideAfterglow(); openEditor(id, 'draw'); } };
+  wallWrap.addEventListener('click', e => start(lanternAt(e)?.id));
+  wallWrap.addEventListener('pointermove', e => wallWrap.classList.toggle('over-lantern', !!lanternAt(e)));
+  $('#homePrompt').addEventListener('click', () => start(mainId ?? lanterns[0]?.id));
 
   // ---------- Editor ----------
   const stage = $('#stage'), frame = $('#frame');
   const bg = $('#bg'), ink = $('#ink');
   const bctx = bg.getContext('2d'), ictx = ink.getContext('2d', { willReadFrequently: true });
 
-  // Size the drawing space to the main lantern's proportions from layout.js (on a 16:9 image). The projector
+  // Size the drawing space to the lantern's proportions from layout.js (on a 16:9 image). The projector
   // fits the PNG to its calibrated box; text stays centered however much that stretches it.
   function sizeCanvases(l) {
     const box = l.wall || l.proj;

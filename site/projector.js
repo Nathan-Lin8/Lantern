@@ -4,7 +4,8 @@
 //     inside an opening stay dark, and pulled in by EDGE_INSET so a slightly-off calibration doesn't spill
 //     onto the wood or into visitors' eyes. Nothing travels across the gaps.
 //   - The output is mirrored (MIRROR_X) so text and drawings read correctly from the front.
-//   - One main lantern (interactive in layout.js) shows the visitor's color, drawing and text.
+//   - Every lantern shows the color, drawing and text visitors send it; the main one (interactive in layout.js)
+//     is featured on the iPad.
 //     The decorative lanterns breathe and drift through warm colors; when a visitor sends something they
 //     echo its color one after another, outward from the main lantern, then settle back.
 // projector.html?demo shows the layout.js lanterns locally without connecting to Supabase (R plays a reveal).
@@ -194,14 +195,15 @@
   }
 
   // ---------- Data ----------
-  // Feeds lantern positions and colors to the ambient engine. The main lantern counts as "content"
-  // (subtle ambient) and never drifts; decorative lanterns always drift.
+  // Feeds lantern positions and colors to the ambient engine. The main lantern and any lantern with a drawing
+  // count as "content" (subtle ambient); lanterns a visitor has recolored or drawn on keep their color, the
+  // others drift.
   function syncEngine() {
     findMain();
     eng.setLanterns([...views.values()].map(v => ({
       id: v.lantern.id, ...v.lantern.proj, color: v.lantern.color,
       content: isMain(v) || !!v.img,
-      custom: isMain(v) || !!v.img
+      custom: isMain(v) || !!v.img || v.lantern.edited
     })), canvas.width / canvas.height);
   }
 
