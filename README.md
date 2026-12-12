@@ -55,8 +55,8 @@ You'll get a URL like `https://lantern-wall.netlify.app`.
 1. On the projector laptop, open `https://YOUR-SITE.netlify.app/projector.html?admin=YOUR-ADMIN-CODE`.
    The code in the link is remembered on that laptop, then removed from the address bar.
 2. Press `F` for full screen, then `C` to calibrate.
-3. Drag each shape onto its real lantern. Drag any corner square to resize (hold Shift to keep the
-   shape's proportions and just scale it). Drag just outside a shape's edge, or its round knob, to rotate
+3. Drag each shape onto its real lantern. Drag any corner square to resize, or any edge (the small
+   mid-edge bars) to stretch or squeeze just that side; hold Shift to keep the shape's proportions and just scale it. Drag just outside a shape's edge, or its round knob, to rotate
    (Shift snaps to 15°). Arrow keys nudge the selected one, `,` `.` turn it (hold Shift for bigger steps).
    `Ctrl+Z` / `Cmd+Z` undoes the last change (moves, resizes, turns, edges, flip); add Shift (or `Ctrl+Y`) to redo.
    Rotation needs `supabase/migrate-rotation.sql` run once in Supabase, or turns won't be saved.

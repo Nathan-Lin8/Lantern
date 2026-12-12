@@ -28,9 +28,9 @@
     const m = fromLayout(r.id);
     return {
       id: r.id, shape: m ? m.shape : r.shape, color: r.color, wall: m ? m.wall : r.wall, proj: r.proj,
-      // the real cut shape (SVG path normalized to the box), saved by "Reset to layout.js"; layout.js fills in
-      // for a database that predates supabase/migrate-lantern-paths.sql
-      path: r.path || (m && m.path) || null,
+      // the lit area (SVG path normalized to the box): site/layout.js wins, so a shape edit there shows up
+      // without "Reset to layout.js" wiping calibration; the saved copy covers a lantern layout.js lacks
+      path: (m && m.path) || r.path || null,
       frame: (m && m.frame) || null,     // the wooden piece, for the iPad picture only (layout.js)
       // null when the database predates supabase/migrate-main-lantern.sql (no interactive column yet)
       interactive: r.interactive == null ? null : !!r.interactive,

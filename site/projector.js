@@ -425,6 +425,13 @@
       ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
       ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.strokeRect(cx - s / 2, cy - s / 2, s, s);
     }
+    for (const [sx, sy] of EDGES) {                                 // smaller bars mid-edge: stretch one side
+      const big = on && on.mode === 'resize' && on.corner[0] === sx && on.corner[1] === sy ? 1.6 : 1;
+      const cx = R.x + R.w * (sx + 1) / 2, cy = R.y + R.h * (sy + 1) / 2;
+      const bw = (sx ? 0.5 : 1.4) * hs * big, bh = (sy ? 0.5 : 1.4) * hs * big;
+      ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+    }
     // Rotate knob above the top edge (grabbing anywhere just outside the box rotates too)
     const kx = R.x + R.w / 2, ky = R.y - ROTATE_BAND * uiScale() * 0.6, kr = hs * (on && on.mode === 'rotate' ? 0.8 : 0.55);
     ctx.strokeStyle = sel ? '#f4a64a' : '#ffffff'; ctx.lineWidth = 1.5;
@@ -525,10 +532,12 @@
     } catch (err) { status(err.message); }
   });
 
-  // What's under the pointer: a corner handle (resize), the inside of a box (move), or the band just outside
-  // a box's edge (rotate). Corners win, then insides, so a neighbor's rotate band never steals a move.
-  const HANDLE = 14, CORNER_HIT = 22, ROTATE_BAND = 40;    // CSS pixels
+  // What's under the pointer: a corner (resize both ways), an edge (stretch / squeeze that side), the inside
+  // of a box (move), or the band just outside a box's edge (rotate). Corners win, then edges, then insides,
+  // so a neighbor's rotate band never steals a move.
+  const HANDLE = 14, CORNER_HIT = 22, EDGE_HIT = 10, ROTATE_BAND = 40;    // CSS pixels
   const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const EDGES = [[0, -1], [1, 0], [0, 1], [-1, 0]];      // top, right, bottom, left: 0 = that axis is untouched
   const uiScale = () => canvas.width / innerWidth;
   function hit(p) {
     const list = [...views.values()].reverse();
@@ -539,6 +548,15 @@
         const cx = R.x + (sx > 0 ? R.w : 0), cy = R.y + (sy > 0 ? R.h : 0);
         if (Math.abs(x - cx) <= CORNER_HIT * u && Math.abs(y - cy) <= CORNER_HIT * u) return { v, mode: 'resize', corner: [sx, sy] };
       }
+    }
+    for (const { v, x, y, R } of locals) {
+      // Grab band straddles the edge line, but stays thin enough on a small box to leave room to move it
+      const bx = Math.min(EDGE_HIT * u, R.w / 4), by = Math.min(EDGE_HIT * u, R.h / 4);
+      const inX = x >= R.x && x <= R.x + R.w, inY = y >= R.y && y <= R.y + R.h;
+      if (inX && Math.abs(y - R.y) <= by) return { v, mode: 'resize', corner: [0, -1] };
+      if (inX && Math.abs(y - R.y - R.h) <= by) return { v, mode: 'resize', corner: [0, 1] };
+      if (inY && Math.abs(x - R.x) <= bx) return { v, mode: 'resize', corner: [-1, 0] };
+      if (inY && Math.abs(x - R.x - R.w) <= bx) return { v, mode: 'resize', corner: [1, 0] };
     }
     for (const { v, x, y, R } of locals) {
       if (x >= R.x && x <= R.x + R.w && y >= R.y && y <= R.y + R.h) return { v, mode: 'move' };
@@ -561,7 +579,8 @@
   let hover = null;   // what a click would grab right now, for handle highlights and the cursor
   function setCursor() {
     const m = dragInfo ? dragInfo.mode : hover && hover.mode;
-    const resize = h => (h.corner[0] * h.corner[1] > 0 ? 'nwse-resize' : 'nesw-resize');
+    const resize = ({ corner: [sx, sy] }) => (!sy ? 'ew-resize' : !sx ? 'ns-resize'
+      : sx * sy > 0 ? 'nwse-resize' : 'nesw-resize');
     canvas.style.cursor = mirror || !m ? '' : m === 'move' ? 'move'
       : m === 'rotate' ? (dragInfo ? 'grabbing' : 'grab') : resize(dragInfo || hover);
   }
@@ -595,13 +614,15 @@
       deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg * 10) / 10;
       r.r = ((deg % 360) + 540) % 360 - 180;                       // keep it in -180..180
     } else {
-      // Resize from a corner: the opposite corner stays put. Shift keeps the shape's proportions (scales it).
+      // Resize from a corner or an edge: the opposite corner / edge stays put (an edge only stretches or
+      // squeezes its own axis). Shift keeps the shape's proportions (scales it; from an edge, about its middle).
       const [sx, sy] = dragInfo.corner, min = 0.02 * H;
       const off = spin(-sx * O.w / 2, -sy * O.h / 2, a), anchor = { x: c.x + off.x, y: c.y + off.y };
       const d = spin(p.x - anchor.x, p.y - anchor.y, -a);
-      let w = d.x * sx, h = d.y * sy;
+      let w = sx ? d.x * sx : O.w, h = sy ? d.y * sy : O.h;
       if (e.shiftKey) {
-        const k = Math.max((w * O.w + h * O.h) / (O.w * O.w + O.h * O.h), min / O.w, min / O.h);
+        const k = Math.max(sx && sy ? (w * O.w + h * O.h) / (O.w * O.w + O.h * O.h) : sx ? w / O.w : h / O.h,
+          min / O.w, min / O.h);
         w = O.w * k; h = O.h * k;
       } else { w = Math.max(min, w); h = Math.max(min, h); }
       const back = spin(sx * w / 2, sy * h / 2, a), nc = { x: anchor.x + back.x, y: anchor.y + back.y };
